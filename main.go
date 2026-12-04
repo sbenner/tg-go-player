@@ -25,6 +25,7 @@ import (
 type song struct {
 	path, title, artist, id string
 	duration                int
+	size                    int64
 }
 
 func (s song) label() string {
@@ -32,6 +33,18 @@ func (s song) label() string {
 		return s.artist + " — " + s.title
 	}
 	return s.title
+}
+
+func fileSize(n int64) string {
+	for _, unit := range []struct {
+		bytes int64
+		name  string
+	}{{1 << 30, "GiB"}, {1 << 20, "MiB"}, {1 << 10, "KiB"}} {
+		if n >= unit.bytes {
+			return fmt.Sprintf("%.1f %s", float64(n)/float64(unit.bytes), unit.name)
+		}
+	}
+	return fmt.Sprintf("%d B", n)
 }
 
 func library(dir string) ([]song, error) {
@@ -63,7 +76,11 @@ func library(dir string) ([]song, error) {
 			return err
 		}
 		digest := sha256.Sum256([]byte(rel))
-		s := song{path: path, title: strings.TrimSuffix(d.Name(), filepath.Ext(path)), id: fmt.Sprintf("%x", digest[:16])}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		s := song{size: info.Size(), path: path, title: strings.TrimSuffix(d.Name(), filepath.Ext(path)), id: fmt.Sprintf("%x", digest[:16])}
 		for key, value := range meta.Format.Tags {
 			value = strings.TrimSpace(value)
 			if value == "" {
@@ -143,7 +160,7 @@ func (b *bot) list(chat int64, msg, page int) error {
 	if pages > 0 {
 		title = fmt.Sprintf("Choose a song · %d/%d", page+1, pages)
 		for _, s := range b.songs[page*size : min((page+1)*size, len(b.songs))] {
-			rows = append(rows, []button{{filepath.Base(s.path) + " - " + s.title, "s" + s.id}})
+			rows = append(rows, []button{{filepath.Base(s.path) + " - " + s.title + " (" + fileSize(s.size) + ")", "s" + s.id}})
 		}
 		var nav []button
 		if page > 0 {
@@ -210,7 +227,7 @@ func (b *bot) play(chat int64, s song) error {
 	go func() {
 		defer close(done)
 		err := func() error {
-			for k, v := range map[string]string{"chat_id": strconv.FormatInt(chat, 10), "title": s.title, "performer": s.artist, "duration": strconv.Itoa(s.duration)} {
+			for k, v := range map[string]string{"chat_id": strconv.FormatInt(chat, 10), "title": s.title, "caption": "File size: " + fileSize(info.Size()), "performer": s.artist, "duration": strconv.Itoa(s.duration)} {
 				if err := form.WriteField(k, v); err != nil {
 					return err
 				}
