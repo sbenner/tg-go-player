@@ -1,0 +1,6 @@
+/config.json
+/.idea/
+
+*.iml
+*.log
+/go-tg-player
